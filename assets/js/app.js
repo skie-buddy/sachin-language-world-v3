@@ -50,11 +50,12 @@ const store = {
 function defaultProfile(){
   return {
     targets:['ja'], active:'ja',
-    levels:{ ja:'N2', zh:'HSK3', de:'A2', es:'A2', fr:'A2', it:'A2' },
+    levels:{ ja:'N5', zh:'HSK1', de:'A1', es:'A1', fr:'A1', it:'A1' }, goal:'general fluency',
     minutes:20, focus:['vocabulary','grammar','reading'],
     newPerDay:10, maxReviews:50, onboarded:false
   };
 }
+const __hadProfile = !!localStorage.getItem('la_profile');
 let profile  = Object.assign(defaultProfile(), store.get('la_profile', {}));
 profile.levels = Object.assign(defaultProfile().levels, profile.levels || {});
 if (!LANGS[profile.active]) profile.active = 'ja';
@@ -65,6 +66,9 @@ let mistakes    = store.get('la_mistakes', []);                 // [{date,lang,s
 let activity    = store.get('la_activity', []);                 // [{date,type,language,detail,score}]
 let drafts      = store.get('la_drafts', {});                   // {key:{text,checks,updated,completed,...}}
 if (!srs.cards) srs = { cards:{} };
+/* Migration: anyone with saved profile/activity is an existing user — never
+   force them through onboarding or reset their level. */
+if (!profile.onboarded && (__hadProfile || activity.length || Object.keys(srs.cards).length)){ profile.onboarded = true; saveProfile(); }
 
 const saveProfile  = () => store.set('la_profile', profile);
 const saveSettings = () => store.set('la_settings', settings);
@@ -115,12 +119,12 @@ function download(filename, text){
 }
 function speak(text, langCode, rate){
   /* Browser speech synthesis — always labelled "Synthetic speech" in the UI. */
-  if (!('speechSynthesis' in window)) { alert('Speech synthesis is not available in this browser.'); return; }
+  if (!('speechSynthesis' in window)) return false;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(String(text||''));
   u.lang = (LANGS[langCode] || activeLang()).tts;
   u.rate = rate || 0.92;
-  speechSynthesis.speak(u);
+  speechSynthesis.speak(u); return true;
 }
 /* Frequency ranks >= 1,000,000 are a sort sentinel in the imported data
    (notably zh), NOT a real rank: never display them, and sort them last. */
@@ -770,8 +774,8 @@ function skillProgress(){
     return { skill, sessions:rows.length, avg };
   });
 }
-function accuracyPct(){
-  const scored = activity.filter(a => typeof a.score === 'number');
+function accuracyPct(lang){
+  const scored = activity.filter(a => typeof a.score === 'number' && (!lang || a.language === lang) && !/self-reported/i.test(a.detail||''));
   if (!scored.length) return null;
   return Math.round(scored.reduce((s,a) => s + a.score, 0) / scored.length);
 }
@@ -834,6 +838,7 @@ function initChrome(){
 /* ---------------- Router ---------------- */
 let examTimer = null;
 function clearTimers(){ if (examTimer){ clearInterval(examTimer); examTimer = null; }
+  if (window.__slwIxTimer){ clearInterval(window.__slwIxTimer); window.__slwIxTimer = null; }
   if (window.__slwV3Cleanup) window.__slwV3Cleanup(); }
 function setApp(html){ const app = $('#app'); app.innerHTML = html; syncHeader();
   /* Page transition (transform/opacity only; disabled under reduced-motion). */
@@ -842,6 +847,7 @@ function loadingHtml(what){ return `<div class="loading" role="status">Loading $
 
 async function render(){
   clearTimers();
+  window.__routeToken = (window.__routeToken || 0) + 1;
   const rawHash = (location.hash || '#/').replace(/^#\/?/, '');
   const [pathPart, queryPart] = rawHash.split('?');
   window.__routeQuery = new URLSearchParams(queryPart || '');
@@ -851,10 +857,12 @@ async function render(){
   window.scrollTo(0, 0);
   try {
     switch (route){
-      case '':           return window.SLWIX ? SLWIX.route('today','') : viewLanding();
+      case '':           if (!profile.onboarded) return viewProfileForm('onboarding');
+                         return window.SLWIX ? SLWIX.route('today','') : viewLanding();
       case 'today': case 'learn': case 'practice': case 'explore': case 'progress-hub':
       case 'planner': case 'cards': case 'grammar-lab': case 'speak': case 'listen':
       case 'read': case 'exam-lab': case 'play':
+        if (!profile.onboarded && route === 'today') return viewProfileForm('onboarding');
         if (window.SLWIX && SLWIX.route(route, param)) return; return viewLanding();
       case 'onboarding': return viewProfileForm('onboarding');
       case 'settings':   return viewProfileForm('settings');
@@ -1050,6 +1058,8 @@ function viewProfileForm(mode){
         <select name="active">${LANG_CODES.map(c =>
           `<option value="${c}"${c === profile.active ? ' selected' : ''}>${esc(LANGS[c].name)} · ${esc(LANGS[c].native)}</option>`).join('')}
         </select></label>
+      <label class="field"><span>Learning goal</span>
+        <input type="text" name="goal" value="${esc(profile.goal || 'general fluency')}" placeholder="e.g. pass JLPT N2, work meetings, travel"></label>
       <label class="field"><span>Daily study minutes</span>
         <select name="minutes">${MINUTE_CHOICES.map(m =>
           `<option value="${m}"${m === profile.minutes ? ' selected' : ''}>${m} minutes</option>`).join('')}
@@ -1073,7 +1083,7 @@ function viewProfileForm(mode){
         </select></label>
       <div class="btn-row">
         <button class="btn gold" type="submit">${isOnboarding ? 'Start learning' : 'Save settings'}</button>
-        ${isOnboarding ? '<a class="btn secondary" href="#/dashboard">Skip — use defaults (Japanese, N2, 20 min)</a>' : ''}
+        ${isOnboarding ? '<a class="btn secondary" href="#/today" id="skipOnboarding">Skip for now — Japanese N5, 20 min (change any time)</a>' : ''}
       </div>
       <p class="small muted" id="profileSaved" role="status"></p>
     </form>
@@ -1089,14 +1099,17 @@ function viewProfileForm(mode){
     if (!profile.targets.includes(profile.active)) profile.targets.push(profile.active);
     LANG_CODES.forEach(c => { profile.levels[c] = fd.get('level-' + c) || profile.levels[c]; });
     profile.minutes = parseInt(fd.get('minutes'), 10) || 20;
+    profile.goal = fd.get('goal') || 'general fluency';
     profile.focus = fd.getAll('focus');
     profile.newPerDay = Math.max(0, Math.min(100, parseInt(fd.get('newPerDay'), 10) || 0));
     profile.maxReviews = Math.max(1, Math.min(500, parseInt(fd.get('maxReviews'), 10) || 50));
     profile.onboarded = true;
     saveProfile(); applyTheme(fd.get('theme')); syncHeader();
-    if (isOnboarding) location.hash = '#/dashboard';
+    if (isOnboarding) location.hash = '#/today';
     else $('#profileSaved').textContent = 'Saved ✓ — active language ' + activeLang().name + ' at ' + activeLevel() + '.';
   });
+  const skip = $('#skipOnboarding');
+  if (skip) skip.addEventListener('click', () => { profile.onboarded = true; saveProfile(); syncHeader(); });
 }
 
 /* ---------------- Dashboard ---------------- */
@@ -1199,7 +1212,7 @@ async function viewDashboard(){
       <div class="stat"><div class="num">${due}</div><div class="lbl">Cards due</div></div>
       <div class="stat"><div class="num">${streak}</div><div class="lbl">Day streak</div></div>
       <div class="stat"><div class="num">${Object.values(srs.cards).filter(c => c.lang === profile.active).length}</div><div class="lbl">Cards in deck</div></div>
-      <div class="stat"><div class="num">${accuracyPct() == null ? '—' : accuracyPct() + '%'}</div><div class="lbl">Average score</div></div>
+      <div class="stat"><div class="num">${accuracyPct(profile.active) == null ? '—' : accuracyPct(profile.active) + '%'}</div><div class="lbl">${esc(activeLang().name)} accuracy (all languages ${accuracyPct() == null ? '—' : accuracyPct() + '%'})</div></div>
     </div>
 
     ${xpCardHtml()}
@@ -2912,7 +2925,7 @@ function viewProgress(){
   $('#exportAll').addEventListener('click', () =>
     download('sachin-language-world-backup-' + todayKey() + '.json', JSON.stringify({
       app:'sachin-language-world', kind:'full-backup', exported:new Date().toISOString(),
-      profile, settings, srs, vocabState, mistakes, activity, drafts, xp:xpState, readingProgress
+      profile, settings, srs, vocabState, mistakes, activity, drafts, xp:xpState, readingProgress, ix:store.get('la_ix', null)
     }, null, 2)));
   $('#importAll').addEventListener('change', async e => {
     const file = e.target.files[0]; if (!file) return;
@@ -2928,6 +2941,7 @@ function viewProgress(){
       if (d.drafts){ drafts = d.drafts; saveDrafts(); }
       if (d.xp){ xpState = d.xp; saveXp(); }
       if (d.readingProgress){ readingProgress = d.readingProgress; saveReadingProgress(); }
+      if (d.ix){ store.set('la_ix', d.ix); }
       flashSession.queue = []; flashSession.lang = null;
       $('#backupMsg').textContent = 'Backup imported ✓ — refreshing…';
       setTimeout(render, 600);
@@ -2935,14 +2949,14 @@ function viewProgress(){
   });
   $('#resetAll').addEventListener('click', () => {
     if (!confirm('Reset ALL Sachin Language World data on this device? Profile, flashcards, progress, drafts and mistakes will be deleted. This cannot be undone — export a backup first if unsure.')) return;
-    ['la_profile','la_srs','la_vocab_state','la_mistakes','la_activity','la_settings','la_drafts','la_xp','la_reading_progress']
+    ['la_profile','la_srs','la_vocab_state','la_mistakes','la_activity','la_settings','la_drafts','la_xp','la_reading_progress','la_ix']
       .forEach(k => store.remove(k));
     profile = defaultProfile(); settings = { theme:document.documentElement.dataset.theme };
     srs = { cards:{} }; vocabState = {}; mistakes = []; activity = []; drafts = {};
     xpState = { total:0, byDay:{}, challenge:{ date:'', counts:{}, completed:{} } };
     readingProgress = { sentences:{} };
     flashSession.queue = []; flashSession.lang = null;
-    syncHeader(); render();
+    location.hash = '#/onboarding'; location.reload();
   });
 }
 
@@ -3190,6 +3204,8 @@ function xpToast(message){
 }
 function awardXP(amount, reason){
   if (!amount || amount <= 0) return null;
+  const ixState = store.get('la_ix', null);
+  if (ixState && ixState.gamify === false) return null;
   const before = xpLevelInfo(xpState.total).level;
   xpState.total += amount;
   const day = todayKey();

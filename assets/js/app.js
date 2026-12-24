@@ -66,10 +66,6 @@ let mistakes    = store.get('la_mistakes', []);                 // [{date,lang,s
 let activity    = store.get('la_activity', []);                 // [{date,type,language,detail,score}]
 let drafts      = store.get('la_drafts', {});                   // {key:{text,checks,updated,completed,...}}
 if (!srs.cards) srs = { cards:{} };
-/* Migration: anyone with saved profile/activity is an existing user — never
-   force them through onboarding or reset their level. */
-if (!profile.onboarded && (__hadProfile || activity.length || Object.keys(srs.cards).length)){ profile.onboarded = true; saveProfile(); }
-
 const saveProfile  = () => store.set('la_profile', profile);
 const saveSettings = () => store.set('la_settings', settings);
 const saveSrs      = () => store.set('la_srs', srs);
@@ -77,6 +73,10 @@ const saveVocab    = () => store.set('la_vocab_state', vocabState);
 const saveMistakes = () => store.set('la_mistakes', mistakes);
 const saveActivity = () => store.set('la_activity', activity);
 const saveDrafts   = () => store.set('la_drafts', drafts);
+/* Migration: anyone with saved profile/activity is an existing user — never
+   force them through onboarding or reset their level. */
+if (!profile.onboarded && (__hadProfile || activity.length || Object.keys(srs.cards).length)){ profile.onboarded = true; saveProfile(); }
+
 
 function logActivity(type, detail, score){
   activity.push({ date:new Date().toISOString(), type, language:profile.active, detail:detail||'', score:(score===undefined?null:score) });

@@ -23,6 +23,12 @@ jobs:
           cat site.zip.part-* > site.zip
           unzip -q site.zip -d _unpack
           mv _unpack/sachin-language-world-v3 _site
+          mkdir -p _site/assets/js _site/assets/css
+          cp index.html _site/index.html
+          cp sw.js _site/sw.js
+          cp assets/js/app.js _site/assets/js/app.js
+          cp assets/js/interactive.js _site/assets/js/interactive.js
+          cp assets/css/interactive.css _site/assets/css/interactive.css
           ls _site | head
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

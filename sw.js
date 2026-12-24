@@ -9,9 +9,9 @@
    cached here — it lives in localStorage + the IndexedDB mirror. */
 'use strict';
 
-const CACHE_VERSION = 'slw-v3-2026-12-24-ix1';
+const CACHE_VERSION = 'slw-v3-2026-12-24-ix2';
 const SHELL_CACHE = CACHE_VERSION + '-shell';
-const DATA_CACHE = CACHE_VERSION + '-data';
+const DATA_CACHE = 'slw-v3-data'; /* stable across shell updates: offline packs survive */
 const SHELL = [
   './',
   './index.html',
@@ -36,7 +36,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
       .then(keys => Promise.all(keys
-        .filter(k => k !== SHELL_CACHE && k !== DATA_CACHE)
+        .filter(k => k !== SHELL_CACHE && k !== DATA_CACHE && !k.endsWith('-data'))
         .map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
@@ -67,7 +67,7 @@ self.addEventListener('fetch', event => {
     /* Stale-while-revalidate for visited data packs. */
     event.respondWith(
       caches.open(DATA_CACHE).then(async cache => {
-        const cached = await cache.match(req);
+        const cached = await caches.match(req, { ignoreSearch: true });
         const network = fetch(req)
           .then(res => {
             if (res.ok) cache.put(req, res.clone());

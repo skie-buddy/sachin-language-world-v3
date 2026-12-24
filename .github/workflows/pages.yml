@@ -29,6 +29,9 @@ jobs:
           cp assets/js/app.js _site/assets/js/app.js
           cp assets/js/interactive.js _site/assets/js/interactive.js
           cp assets/css/interactive.css _site/assets/css/interactive.css
+          cp assets/js/app-ix3.js _site/assets/js/app-ix3.js
+          cp assets/js/interactive-ix3.js _site/assets/js/interactive-ix3.js
+          cp assets/css/interactive-ix3.css _site/assets/css/interactive-ix3.css
           ls _site | head
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

@@ -9,17 +9,17 @@
    cached here — it lives in localStorage + the IndexedDB mirror. */
 'use strict';
 
-const CACHE_VERSION = 'slw-v3-2026-12-24-ix2';
+const CACHE_VERSION = 'slw-v3-2026-12-24-ix3';
 const SHELL_CACHE = CACHE_VERSION + '-shell';
 const DATA_CACHE = 'slw-v3-data'; /* stable across shell updates: offline packs survive */
 const SHELL = [
   './',
   './index.html',
   './assets/css/app.css',
-  './assets/js/app.js',
+  './assets/js/app-ix3.js',
   './assets/js/v3.js',
-  './assets/css/interactive.css',
-  './assets/js/interactive.js',
+  './assets/css/interactive-ix3.css',
+  './assets/js/interactive-ix3.js',
   './favicon.svg',
   './manifest.webmanifest'
 ];
@@ -82,7 +82,7 @@ self.addEventListener('fetch', event => {
 
   /* Shell assets + everything else same-origin: cache-first, then network. */
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(cached =>
+    caches.match(req).then(cached =>
       cached || fetch(req).then(res => {
         if (res.ok) {
           const copy = res.clone();

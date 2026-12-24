@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sachin Language World — One world. Six languages.</title>
+<meta name="description" content="One world. Six languages. One personal language teacher. Learn Japanese, Mandarin Chinese, German, Spanish, French and Italian — free, no account, your progress stays on your device.">
+<meta name="theme-color" content="#1d3557">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/interactive.css">
+<script>
+/* Set theme before first paint to avoid a flash. */
+(function(){try{var s=JSON.parse(localStorage.getItem('la_settings')||'{}');var t=s.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme='light';}})();
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <button class="icon-btn drawer-btn" id="drawerBtn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="drawer">☰</button>
+    <a class="brand" href="#/" aria-label="Sachin Language World, home">
+      <span class="brand-mark" aria-hidden="true">◎</span>
+      <span class="brand-text">Sachin Language World<span class="brand-sub">One world. Six languages.</span></span>
+    </a>
+    <nav class="top-nav" aria-label="Primary">
+      <a href="#/today">☀️ Today</a>
+      <a href="#/learn">📚 Learn</a>
+      <a href="#/practice">🎯 Practice</a>
+      <a href="#/explore">🌍 Explore</a>
+      <a href="#/progress-hub">📈 Progress</a>
+    </nav>
+    <div class="header-tools">
+      <label class="lang-switch">
+        <span class="visually-hidden">Active language</span>
+        <select id="langSwitcher" aria-label="Active language"></select>
+      </label>
+      <a class="icon-btn" href="#/universe?focus=search" aria-label="Search the universe" title="Search the universe" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none">🔎</a>
+      <span class="level-badge" id="levelBadge" title="Your current level in the active language"></span>
+      <button class="icon-btn" id="themeToggle" aria-label="Toggle dark / light theme" title="Toggle theme">◐</button>
+    </div>
+  </div>
+</header>
+
+<div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+<aside class="drawer" id="drawer" aria-label="Site navigation" hidden>
+  <div class="drawer-head">
+    <strong>Sachin Language World</strong>
+    <button class="icon-btn" id="drawerClose" aria-label="Close navigation menu">✕</button>
+  </div>
+  <nav class="drawer-nav" aria-label="All sections">
+    <a href="#/">Home</a>
+    <a href="#/universe"><strong>◎ Universe — all 12 systems</strong></a>
+    <a href="#/curriculum">🧭 Curriculum</a>
+    <a href="#/dictionary">📚 Personal dictionary</a>
+    <a href="#/grammar-map">🕸️ Grammar map</a>
+    <a href="#/labs">🔬 Morphology labs</a>
+    <a href="#/pronunciation">🗣️ Pronunciation studio</a>
+    <a href="#/library">📖 Reading library</a>
+    <a href="#/listening">🎧 Listening lab</a>
+    <a href="#/speaking-academy">💬 Speaking academy</a>
+    <a href="#/writing-academy">✍️ Writing academy</a>
+    <a href="#/culture">🌏 Culture &amp; natural phrases</a>
+    <a href="#/exams">⏱️ Exam centre</a>
+    <a href="#/teacher">🎓 Personal teacher</a>
+    <a href="#/quality">📊 Data quality</a>
+    <a href="#/onboarding">Onboarding</a>
+    <a href="#/dashboard">Dashboard</a>
+    <a href="#/vocab">Vocabulary</a>
+    <a href="#/flashcards">Flashcards</a>
+    <a href="#/grammar">Grammar</a>
+    <a href="#/reading">Reading</a>
+    <a href="#/typing">Typing practice</a>
+    <a href="#/chat">Chat practice (scripted bot)</a>
+    <a href="#/drills">Drills</a>
+    <a href="#/kanji">Kanji (all)</a>
+    <a href="#/hanzi">Hanzi (all)</a>
+    <a href="#/characters">Characters &amp; pronunciation</a>
+    <a href="#/conjugations">Verb conjugations</a>
+    <a href="#/speaking">Speaking</a>
+    <a href="#/writing">Writing</a>
+    <a href="#/exam">Exam centre</a>
+    <a href="#/tutor">Personal tutor</a>
+    <a href="#/progress">Progress</a>
+    <a href="#/settings">Settings</a>
+    <a href="#/sources">Sources &amp; licences</a>
+    <a href="#/about">About</a>
+    <a href="#/privacy">Privacy</a>
+    <a href="#/help">Help</a>
+  </nav>
+</aside>
+
+<main id="main" class="main" tabindex="-1">
+  <div id="app" aria-live="polite">
+    <div class="loading" role="status">Loading Sachin Language World…</div>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p><strong>Sachin Language World.</strong> One world. Six languages. One personal language teacher.</p>
+    <nav aria-label="Footer">
+      <a href="#/universe">Universe</a>
+      <a href="#/teacher">Teacher</a>
+      <a href="#/quality">Data quality</a>
+      <a href="#/about">About</a>
+      <a href="#/sources">Sources &amp; licences</a>
+      <a href="#/privacy">Privacy</a>
+      <a href="#/help">Help</a>
+      <a href="#/settings">Settings</a>
+    </nav>
+    <p class="footer-note">No account. No tracking. Your progress is stored only in this browser. Exam practice here is unofficial and original — it is not an official JLPT, HSK, Goethe, DELE, DELF/DALF, CILS or CELI test.</p>
+  </div>
+</footer>
+
+<nav class="bottom-nav" aria-label="Quick navigation">
+  <a href="#/today"><span aria-hidden="true">☀️</span>Today</a>
+  <a href="#/learn"><span aria-hidden="true">📚</span>Learn</a>
+  <a href="#/practice"><span aria-hidden="true">🎯</span>Practice</a>
+  <a href="#/explore"><span aria-hidden="true">🌍</span>Explore</a>
+  <a href="#/progress-hub"><span aria-hidden="true">📈</span>Progress</a>
+</nav>
+
+<noscript><div class="noscript">Sachin Language World needs JavaScript enabled to load language packs and save your progress locally.</div></noscript>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/v3.js"></script>
+<script src="assets/js/interactive.js"></script>
+<script>
+/* Offline PWA: cache app shell + visited data packs (see sw.js). */
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* offline cache is progressive enhancement */ });
+  });
+}
+</script>
+</body>
+</html>

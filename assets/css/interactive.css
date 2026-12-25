@@ -131,3 +131,10 @@ html[data-theme="dark"] .ix-face{background:linear-gradient(145deg,#182540,#101a
 .ix-listcard-body small{color:var(--ix-muted);line-height:1.55;font-size:14px}
 .ix-listcard-cta{align-self:flex-start;background:var(--ix-accent);color:#fff;font-weight:800;font-size:14px;border-radius:999px;padding:10px 16px;min-height:20px}
 @media(max-width:640px){.ix-listcards{grid-template-columns:1fr}.ix-listcard{padding:18px;min-height:0}}
+
+/* ix6: English pronunciation (approx.) respelling in vocab list + detail */
+.eng-pron{margin:.25rem 0;font-size:.95rem;color:var(--ix-accent,#4667d5)}
+.eng-pron-label{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;opacity:.85}
+.eng-pron strong{font-size:1.02rem;letter-spacing:.01em}
+.eng-pron-big{font-size:1.15rem;margin:.4rem 0}
+.eng-pron-big strong{font-size:1.3rem}

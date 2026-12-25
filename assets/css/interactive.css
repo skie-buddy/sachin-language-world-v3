@@ -114,3 +114,8 @@ html[data-theme="dark"] .ix-face{background:linear-gradient(145deg,#182540,#101a
   .brand-text{max-width:5.2rem}
   .lang-switch select{max-width:4.6rem}
 }
+
+/* ix4: vocab/grammar list modes */
+#wordPrevNext .btn-row{margin:.4rem 0}
+.list-item .btn-row{flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:640px){.list-item .btn-row{justify-content:flex-start}}

@@ -119,3 +119,15 @@ html[data-theme="dark"] .ix-face{background:linear-gradient(145deg,#182540,#101a
 #wordPrevNext .btn-row{margin:.4rem 0}
 .list-item .btn-row{flex-wrap:wrap;justify-content:flex-end}
 @media (max-width:640px){.list-item .btn-row{justify-content:flex-start}}
+
+/* ix5: prominent Vocabulary List / Grammar List cards (Today + Learn) */
+.ix-listcards{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
+.ix-listcard{display:flex;flex-direction:column;gap:10px;background:linear-gradient(135deg,var(--ix-card),rgba(70,103,213,.10));border:2px solid var(--ix-accent);border-radius:var(--ix-radius);padding:22px;text-decoration:none;color:var(--ix-ink);box-shadow:var(--ix-shadow);transition:.18s;min-height:150px}
+.ix-listcard:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(31,41,55,.14)}
+.ix-listcard:focus-visible{outline:3px solid var(--ix-accent);outline-offset:2px}
+.ix-listcard-icon{font-size:34px;line-height:1}
+.ix-listcard-body{display:flex;flex-direction:column;gap:5px;flex:1}
+.ix-listcard-body strong{font-size:clamp(19px,2.6vw,23px);letter-spacing:-.01em}
+.ix-listcard-body small{color:var(--ix-muted);line-height:1.55;font-size:14px}
+.ix-listcard-cta{align-self:flex-start;background:var(--ix-accent);color:#fff;font-weight:800;font-size:14px;border-radius:999px;padding:10px 16px;min-height:20px}
+@media(max-width:640px){.ix-listcards{grid-template-columns:1fr}.ix-listcard{padding:18px;min-height:0}}

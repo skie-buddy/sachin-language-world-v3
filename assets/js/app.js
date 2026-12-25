@@ -292,7 +292,9 @@ function importedEntry(code, raw, e, packMeta){
       license: raw.license || (packMeta && packMeta.license) || '', ai_assisted: false,
       human_reviewed: false, level_confidence: levelConfidenceWording(packMeta, level) }
   };
-  obj._search = [headword, reading, transcription, obj.gloss, obj.pos, meta.traditional || '', meta.article || '', meta.plural || '']
+  const _ep = engPronunciation(obj, code);
+  obj._search = [headword, reading, transcription, obj.gloss, obj.pos, meta.traditional || '', meta.article || '', meta.plural || '',
+    _ep ? _ep.text.replace(/-/g, ' ') + ' ' + _ep.text : '']
     .join(' ').toLowerCase();
   return obj;
 }
@@ -662,6 +664,300 @@ function provenanceHtml(prov, extra){
   return `<div class="card" style="margin-top:1rem"><h3>Source &amp; provenance</h3>
     <table><tbody>${rows.map(r => `<tr><th scope="row">${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}</tbody></table>
     <p class="small muted">Full register: <a href="#/sources">Sources &amp; licences</a>.</p></div>`;
+}
+/* ---------------- English pronunciation (approx.) ----------------
+   Deterministic respelling derived ONLY from data already on the entry:
+   Japanese kana reading, Mandarin pinyin, or IPA (de/es/fr/it). When a
+   European entry has no IPA in the dataset, a labelled spelling-rules
+   fallback is used. This is an approximate guide for English speakers —
+   never exact/native; the original kana/pinyin/IPA and the (synthetic)
+   audio stay beside it. */
+function engSyllabify(tokens){
+  /* tokens: [{t:text, v:isVowel, stress, brk}] -> hyphenated string */
+  const sylls = []; let cur = [], stressNext = false;
+  const flush = () => { if (cur.length){ sylls.push(cur); cur = []; } };
+  for (let i = 0; i < tokens.length; i++){
+    const tk = tokens[i];
+    if (tk.brk){ flush(); continue; }
+    if (tk.stress){ stressNext = true; continue; }
+    if (tk.v && cur.some(x => x.v)){
+      /* new vowel nucleus: move onset consonants to the new syllable */
+      const cons = [];
+      while (cur.length && !cur[cur.length - 1].v) cons.unshift(cur.pop());
+      let onset = cons;
+      if (cons.length >= 2 && !(cons.length === 2 && ['w','y'].includes(cons[1].t))) onset = cons.slice(1), cur.push(cons[0]);
+      flush(); cur = onset;
+    }
+    if (stressNext && !cur.length){ tk._stress = true; stressNext = false; }
+    else if (stressNext && tk.v){ cur.forEach(x => { x._stress = true; }); stressNext = false; }
+    cur.push(tk);
+  }
+  flush();
+  const parts = sylls.map(s => s.map(x => x.t).join('')).filter(Boolean);
+  const stressed = sylls.map(s => s.some(x => x._stress));
+  return parts.map((p, i) => (parts.length > 1 && stressed[i]) ? p.toUpperCase() : p).join('-');
+}
+const JA_ENG = { 'あ':'ah','い':'ee','う':'oo','え':'eh','お':'oh',
+  'か':'kah','き':'kee','く':'koo','け':'keh','こ':'koh',
+  'さ':'sah','し':'shee','す':'soo','せ':'seh','そ':'soh',
+  'た':'tah','ち':'chee','つ':'tsoo','て':'teh','と':'toh',
+  'な':'nah','に':'nee','ぬ':'noo','ね':'neh','の':'noh',
+  'は':'hah','ひ':'hee','ふ':'foo','へ':'heh','ほ':'hoh',
+  'ま':'mah','み':'mee','む':'moo','め':'meh','も':'moh',
+  'や':'yah','ゆ':'yoo','よ':'yoh',
+  'ら':'rah','り':'ree','る':'roo','れ':'reh','ろ':'roh',
+  'わ':'wah','を':'oh','ゐ':'ee','ゑ':'eh',
+  'が':'gah','ぎ':'gee','ぐ':'goo','げ':'geh','ご':'goh',
+  'ざ':'zah','じ':'jee','ず':'zoo','ぜ':'zeh','ぞ':'zoh',
+  'だ':'dah','ぢ':'jee','づ':'zoo','で':'deh','ど':'doh',
+  'ば':'bah','び':'bee','ぶ':'boo','べ':'beh','ぼ':'boh',
+  'ぱ':'pah','ぴ':'pee','ぷ':'poo','ぺ':'peh','ぽ':'poh','ゔ':'voo' };
+const JA_ENG_EXCEPT = { 'こんにちは':'kon-nee-chee-wah', 'こんばんは':'kon-bahn-wah',
+  'ありがとう':'ah-ree-gah-toh', 'ありがとうございます':'ah-ree-gah-toh-goh-zah-ee-mahss',
+  'です':'dess', 'ます':'mahss', 'は':'wah', 'へ':'eh', 'を':'oh', 'づ':'zoo' };
+function kanaToEnglish(kana){
+  let s = String(kana || '').replace(/[\s・]/g, '')
+    .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  if (!/[ぁ-んー]/.test(s)) return '';
+  if (JA_ENG_EXCEPT[s]) return JA_ENG_EXCEPT[s];
+  const sylls = []; let geminate = false;
+  for (let i = 0; i < s.length; i++){
+    const c = s[i], next = s[i + 1] || '';
+    if (c === 'っ'){ geminate = true; continue; }
+    if (c === 'ー'){ continue; } /* vowel already spelled long (ah/ee/oo/eh/oh) */
+    if (c === 'ん'){
+      const nm = /[ばびぶべぼぱぴぷぺぽまみむめも]/.test(next) ? 'm' : 'n';
+      if (sylls.length) sylls[sylls.length - 1] = sylls[sylls.length - 1].replace(/h$/, '') + nm; else sylls.push(nm);
+      continue;
+    }
+    let base = JA_ENG[c];
+    if (!base){
+      if ('ぁぃぅぇぉ'.includes(c)) base = { 'ぁ':'ah','ぃ':'ee','ぅ':'oo','ぇ':'eh','ぉ':'oh' }[c];
+      else continue;
+    }
+    if (next && 'ゃゅょ'.includes(next)){
+      const stem = base.replace(/(ah|ee|oo|eh|oh)$/, '');
+      const glide = { 'ゃ':'yah','ゅ':'yoo','ょ':'yoh' }[next];
+      base = (stem.endsWith('sh') || stem.endsWith('ch') || stem === 'j')
+        ? stem + glide.slice(1) : stem + glide;
+      i++;
+    } else if (next && 'ぁぃぇぉ'.includes(next) && (c === 'ふ' || c === 'て' || c === 'で' || c === 'う' || c === 'ゔ')){
+      const stem = base.replace(/(ah|ee|oo|eh|oh)$/, '');
+      base = stem + { 'ぁ':'ah','ぃ':'ee','ぇ':'eh','ぉ':'oh' }[next];
+      i++;
+    }
+    if (geminate){
+      const cons = (base.match(/^(sh|ch|ts|[bcdfghjklmnpqrstvwxyz])/) || [''])[0];
+      if (sylls.length && cons) sylls[sylls.length - 1] += cons[0];
+      geminate = false;
+    }
+    /* long-vowel spellings: とう/おお -> toh, せい/ええ -> seh/eh, etc. */
+    const prev = sylls[sylls.length - 1] || '';
+    if ((prev.endsWith('oh') && base === 'oo') || (prev.endsWith('eh') && base === 'ee') ||
+        (prev.endsWith('ah') && base === 'ah') || (prev.endsWith('ee') && base === 'ee') ||
+        (prev.endsWith('oo') && base === 'oo')) continue;
+    sylls.push(base);
+  }
+  return sylls.join('-');
+}
+const PINYIN_TONES = {};
+'āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ'.split('').forEach((c, i) => {
+  PINYIN_TONES[c] = ['a','e','i','o','u','ü'][Math.floor(i / 4)] + ((i % 4) + 1);
+});
+const PINYIN_FINAL_ENG = { a:'ah', o:'oh', e:'uh', ai:'eye', ei:'ay', ao:'ow', ou:'oh',
+  an:'ahn', en:'un', ang:'ahng', eng:'ung', ong:'ohng', er:'ar',
+  ia:'yah', ie:'yeh', iao:'yow', iu:'yoh', ian:'yen', in:'een', iang:'yahng', ing:'eeng', iong:'yohng',
+  ua:'wah', uo:'woh', uai:'why', ui:'way', uan:'wahn', un:'oon', uang:'wahng', ueng:'wung',
+  'üe':'yoo-eh', 'üan':'yoo-en', 'ün':'yoon' };
+function pinyinSyllableEng(initial, final){
+  const init = { zh:'j', ch:'ch', sh:'sh', q:'ch', x:'sh', j:'j', z:'dz', c:'ts', r:'r' }[initial] || initial;
+  if (final === 'i'){
+    if (['zh','ch','sh','r','z','c','s'].includes(initial)) return init + 'uh';
+    return init + 'ee';
+  }
+  if (final === 'u' && ['j','q','x'].includes(initial)) return init + 'yoo';
+  if (final === 'ü') return init + 'yoo';
+  if (initial === 'y') return { i:'ee', u:'yoo', 'üe':'yoo-eh', 'üan':'yoo-en', 'ün':'yoon',
+    a:'yah', e:'yeh', ao:'yow', ou:'yoh', an:'yen', ang:'yahng', ong:'yohng', ing:'yeeng' }[final] || ('y' + (PINYIN_FINAL_ENG[final] || ''));
+  if (initial === 'w') return { u:'oo', a:'wah', o:'woh', ai:'why', ei:'way', an:'wahn', en:'wun', ang:'wahng', eng:'wung' }[final] || ('w' + (PINYIN_FINAL_ENG[final] || ''));
+  if ((final === 'üe' || final === 'ue') && ['j','q','x'].includes(initial)) return init + 'weh';
+  if (final === 'ue') return init + 'oo-eh';
+  if (final === 'uan' && ['j','q','x'].includes(initial)) return init + 'wen';
+  if (final === 'un' && ['j','q','x'].includes(initial)) return init + 'yoon';
+  if (final === 'üan' && ['j','q','x'].includes(initial)) return init + 'wen';
+  if (final === 'ün' && ['j','q','x'].includes(initial)) return init + 'yoon';
+  if (final === 'u') return init + 'oo';
+  let f = PINYIN_FINAL_ENG[final];
+  if (f == null) return '';
+  if (init && f.startsWith('y') && ['j','ch','sh'].includes(init) && final.startsWith('i'))
+    f = f.slice(1) === 'ah' ? 'yah' : f; /* jia -> jyah stays; jie -> jyeh stays */
+  return init + f;
+}
+function pinyinToEnglish(pinyin){
+  const raw = String(pinyin || '').trim().toLowerCase().replace(/u:/g, 'ü').replace(/v/g, 'ü');
+  if (!/[a-züāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(raw)) return '';
+  const finals = ['iang','iong','uang','ueng','iao','ian','ang','eng','ing','ong','uai','uan',
+    'üan','ia','ie','iu','in','ua','uo','ui','un','ai','ei','ao','ou','an','en','er','üe','ün',
+    'ue','a','o','e','i','u','ü'];
+  const initials = ['zh','ch','sh','b','p','m','f','d','t','n','l','g','k','h','j','q','x','r','z','c','s','y','w'];
+  const parseWord = (word) => {
+    /* strip tone marks, remembering tone per vowel position */
+    let plain = '', tones = [];
+    for (const c of word){
+      if (PINYIN_TONES[c]){ plain += PINYIN_TONES[c][0]; tones.push(+PINYIN_TONES[c][1]); }
+      else { plain += c; tones.push(0); }
+    }
+    const out = [];
+    const rec = (pos, ti) => {
+      if (pos >= plain.length) return true;
+      let initial = '';
+      for (const ini of initials) if (plain.startsWith(ini, pos)){ initial = ini; break; }
+      for (const fin of finals){
+        const start = pos + initial.length;
+        if (!plain.startsWith(fin, start)) continue;
+        const eng = pinyinSyllableEng(initial, fin);
+        if (!eng) continue;
+        const tone = tones.slice(start, start + fin.length).find(t => t) || 0;
+        const erhua = plain[start + fin.length] === 'r' && start + fin.length === plain.length - 1;
+        out.push(eng + (erhua ? 'r' : '') + (tone ? '(' + tone + ')' : ''));
+        if (rec(start + fin.length + (erhua ? 1 : 0))) return true;
+        out.pop();
+      }
+      if (initial){ /* syllable with no initial (e.g. er, ai) */
+        for (const fin of finals){
+          if (!plain.startsWith(fin, pos)) continue;
+          const eng = pinyinSyllableEng('', fin);
+          if (!eng) continue;
+          const tone = tones.slice(pos, pos + fin.length).find(t => t) || 0;
+          out.push(eng + (tone ? '(' + tone + ')' : ''));
+          if (rec(pos + fin.length)) return true;
+          out.pop();
+        }
+      }
+      return false;
+    };
+    return rec(0) && out.length ? out.join('-') : '';
+  };
+  const words = raw.split(/[\s']+/).filter(Boolean).map(parseWord);
+  return words.every(Boolean) ? words.join(' ') : '';
+}
+const IPA_ENG = [
+  ['tʃ','ch',0],['dʒ','j',0],['aɪ','eye',1],['aʊ','ow',1],['ɔʏ','oy',1],['ɔɪ','oy',1],
+  ['eɪ','ay',1],['oʊ','oh',1],['əʊ','oh',1],['ɪə','eer',1],['eə','air',1],['ʊə','oor',1],
+  ['ɑ̃','ahn',1],['ɛ̃','ehn',1],['ɔ̃','ohn',1],['œ̃','uhn',1],
+  ['ʃ','sh',0],['ʒ','zh',0],['ŋ','ng',0],['ɲ','ny',0],['ʎ','ly',0],['θ','th',0],['ð','th',0],
+  ['x','kh',0],['ç','kh',0],['ʁ','r',0],['ɣ','g',0],['β','b',0],['ɾ','r',0],['ʔ',"'",0],
+  ['ɑ','ah',1],['a','ah',1],['æ','a',1],['ʌ','uh',1],['ə','uh',1],['ɐ','uh',1],['ɜ','ur',1],
+  ['e','ay',1],['ɛ','eh',1],['i','ee',1],['ɪ','ih',1],['o','oh',1],['ɔ','aw',1],
+  ['u','oo',1],['ʊ','oo',1],['y','ee',1],['ø','uh',1],['œ','uh',1],['ɨ','ih',1],
+  ['j','y',0],['w','w',0],['ɥ','wee',0],['h','h',0],['ɦ','h',0]
+];
+function ipaToEnglish(ipa, code){
+  let s = String(ipa || '').trim().split(/[,;]/)[0].replace(/^[\/[]|[\/\]]$/g, '').trim();
+  if (!s) return '';
+  s = s.replace(/̃/g, '̃'); /* combining tilde kept for nasal match below */
+  const tokens = []; let i = 0;
+  while (i < s.length){
+    const c = s[i];
+    if (c === 'ˈ' || c === 'ˌ'){ tokens.push({ t:'', stress:c === 'ˈ' }); i++; continue; }
+    if (c === '.'){ tokens.push({ t:'', brk:true }); i++; continue; }
+    if (c === 'ː' || c === 'ˑ'){ i++; continue; } /* length: respelling already long */
+    if (c === ' '){ tokens.push({ t:' ', brk:true, space:true }); i++; continue; }
+    let matched = false;
+    for (const [ph, eng, v] of IPA_ENG){
+      if (s.startsWith(ph, i)){ tokens.push({ t:(ph === 'e' && (code === 'es' || code === 'it')) ? 'eh' : eng, v:!!v }); i += ph.length; matched = true; break; }
+    }
+    if (matched) continue;
+    if (/[bcdfgklmnpqrstvz]/.test(c)){ tokens.push({ t:c === 'ɡ' ? 'g' : c, v:false }); i++; continue; }
+    if (c === 'ɡ'){ tokens.push({ t:'g', v:false }); i++; continue; }
+    i++; /* skip diacritics / unknown marks */
+  }
+  /* split on spaces, syllabify each word */
+  const words = [[]];
+  tokens.forEach(tk => { if (tk.space) words.push([]); else words[words.length - 1].push(tk); });
+  const out = words.map(w => engSyllabify(w)).filter(Boolean);
+  return out.join(' ');
+}
+function spellingToEnglish(word, code){
+  /* Labelled fallback when the dataset has no IPA: simple, transparent
+     letter-to-sound rules per language. Approximate by design. */
+  const w = String(word || '').toLowerCase().trim();
+  if (!/^[a-zà-ÿß' -]+$/.test(w)) return '';
+  const rules = {
+    de: [['sch','sh',0],['ch','kh',0],['ei','eye',1],['ie','ee',1],['eu','oy',1],['äu','oy',1],
+      ['au','ow',1],['ä','eh',1],['ö','uh',1],['ü','ee',1],['ß','ss',0],['w','v',0],['v','f',0],
+      ['z','ts',0],['j','y',0],['a','ah',1],['e','eh',1],['i','ih',1],['o','oh',1],['u','oo',1]],
+    es: [['ll','y',0],['ñ','ny',0],['ch','ch',0],['qu','k',0],['j','h',0],['z','s',0],['v','b',0],
+      ['h','',0],['y','y',0],['a','ah',1],['e','eh',1],['i','ee',1],['o','oh',1],['u','oo',1],
+      ['á','ah',1],['é','eh',1],['í','ee',1],['ó','oh',1],['ú','oo',1]],
+    fr: [['eau','oh',1],['au','oh',1],['ou','oo',1],['oi','wah',1],['ai','eh',1],['ei','eh',1],
+      ['eu','uh',1],['ui','wee',1],['ch','sh',0],['gn','ny',0],['qu','k',0],['j','zh',0],
+      ['é','ay',1],['è','eh',1],['ê','eh',1],['à','ah',1],['ç','s',0],
+      ['a','ah',1],['e','uh',1],['i','ee',1],['o','oh',1],['u','ee',1],['y','ee',1]],
+    it: [['gli','lyee',1],['gn','ny',0],['ch','k',0],['gh','g',0],['qu','kw',0],['h','',0],
+      ['z','ts',0],['a','ah',1],['e','eh',1],['i','ee',1],['o','oh',1],['u','oo',1],
+      ['à','ah',1],['è','eh',1],['é','ay',1],['ì','ee',1],['ò','oh',1],['ù','oo',1]]
+  }[code] || [];
+  return w.split(/\s+/).map(part => {
+    let p = part;
+    if (code === 'fr') p = p.replace(/(e|s|t|d|x)$/, '');
+    const tokens = []; let i = 0;
+    while (i < p.length){
+      let matched = false;
+      for (const [g, eng, v] of rules){
+        if (p.startsWith(g, i)){
+          if (eng) tokens.push({ t:eng, v:!!v });
+          i += g.length; matched = true; break;
+        }
+      }
+      if (matched) continue;
+      const c = p[i];
+      if (code === 'es' && c === 'c') tokens.push({ t:/[eiéí]/.test(p[i + 1] || '') ? 's' : 'k', v:false });
+      else if (code === 'es' && c === 'g') tokens.push({ t:/[eiéí]/.test(p[i + 1] || '') ? 'h' : 'g', v:false });
+      else if (code === 'fr' && c === 'g') tokens.push({ t:/[eiéè]/.test(p[i + 1] || '') ? 'zh' : 'g', v:false });
+      else if (code === 'it' && c === 'c') tokens.push({ t:/[eièé]/.test(p[i + 1] || '') ? 'ch' : 'k', v:false });
+      else if (code === 'it' && c === 'g') tokens.push({ t:/[eièé]/.test(p[i + 1] || '') ? 'j' : 'g', v:false });
+      else if (/[bcdfgklmnpqrstvwxz]/.test(c)) tokens.push({ t:c, v:false });
+      i++;
+    }
+    return engSyllabify(tokens);
+  }).filter(Boolean).join(' ');
+}
+function engPronunciation(v, code){
+  if (!v) return null;
+  if (v._engPron !== undefined) return v._engPron;
+  let result = null;
+  try {
+    const m = v.meta || {};
+    if (code === 'ja'){
+      const kana = /[ぁ-んァ-ヶ]/.test(v.reading || '') ? v.reading
+        : (/^[ぁ-んァ-ヶー・]+$/.test(v.headword || '') ? v.headword : '');
+      const text = kana ? kanaToEnglish(kana) : '';
+      if (text) result = { text, via:'from kana reading' };
+    } else if (code === 'zh'){
+      const text = pinyinToEnglish(m.pinyin || v.transcription || v.reading || '');
+      if (text) result = { text, via:'from pinyin · tone numbers in ( )' };
+    } else {
+      const ipa = m.ipa || (/^[\/[]/.test(v.transcription || '') ? v.transcription : '')
+        || (/^[\/[]/.test(v.reading || '') ? v.reading : '');
+      const text = ipa ? ipaToEnglish(ipa, code) : '';
+      if (text) result = { text, via:'from IPA' };
+      else {
+        const sp = spellingToEnglish(v.headword, code);
+        if (sp) result = { text:sp, via:'from spelling — no IPA in dataset' };
+      }
+    }
+  } catch (e){ result = null; }
+  v._engPron = result;
+  return result;
+}
+function engPronHtml(v, code, big){
+  const ep = engPronunciation(v, code);
+  if (!ep) return '';
+  return `<div class="eng-pron${big ? ' eng-pron-big' : ''}" title="Approximate English respelling ${esc(ep.via)} — a guide only, not exact/native pronunciation. Use the audio button for the real sound.">` +
+    `🗣 <span class="eng-pron-label">English pronunciation (approx.):</span> <strong lang="en">${esc(ep.text)}</strong>` +
+    (big ? ` <span class="small muted">(${esc(ep.via)} — guide only, not exact; tap 🔊 for the real sound)</span>` : '') +
+    `</div>`;
 }
 function vocabMetaChips(v){
   const m = v.meta || {}; const chips = [];
@@ -1331,7 +1627,7 @@ async function viewVocab(){
     </div>
     <p class="muted" id="vocabIntro">Showing the complete word list for your level — starter words
       (original, with examples) merged with the full imported dataset${mp && mp.source ? ' (' + esc(mp.source) + (mp.license ? ', ' + esc(mp.license) : '') + ')' : ''}.
-      Search by ${esc(activeLang().native)}, reading, transcription or English meaning.
+      Search by ${esc(activeLang().native)}, reading, transcription, English meaning or English pronunciation. Every word shows an <strong>English pronunciation (approx.)</strong> respelling — a guide for English speakers, not exact/native; use 🔊 for the real sound.
       Choose <strong>All levels</strong> to load and search the entire dictionary.</p>
     ${mp && (mp.level_note || mp.level_method)
       ? `<p class="small muted">About level tags: ${esc(levelConfidenceWording(mp, activeLevel()))}.</p>` : ''}
@@ -1410,7 +1706,7 @@ async function viewVocab(){
       if (vocabFilters.status === 'favourite'){ if (!(vocabState[v.id] || {}).fav) continue; }
       else if (vocabFilters.status && vocabStatus(v.id) !== vocabFilters.status) continue;
       if (q){
-        const hay = v._search || [v.headword, v.reading, v.transcription, v.gloss, v.pos].join(' ').toLowerCase();
+        const hay = v._search || [v.headword, v.reading, v.transcription, v.gloss, v.pos, (engPronunciation(v, profile.active) || {}).text || ''].join(' ').toLowerCase();
         if (!hay.includes(q)) continue;
       }
       matches.push(v);
@@ -1483,6 +1779,7 @@ function vocabRowHtml(v){
         ${v.transcription ? `<span class="reading"> · ${esc(v.transcription)}</span>` : ''}
       </a>
       <div class="gloss">${esc(v.gloss)}</div>
+      ${engPronHtml(v, profile.active)}
       ${ex ? `<div class="small muted" lang="${profile.active}">${esc(ex.target)}${ex.en ? ' — ' + esc(ex.en) : ''}</div>` : ''}
       <div><span class="chip ${v.imported ? '' : 'gold'}">${v.imported ? 'imported dataset' : 'starter pack'}</span>${vocabMetaChips(v)}${st !== 'new' ? `<span class="chip gold">${st}</span>` : ''}</div>
     </div>
@@ -3950,7 +4247,9 @@ async function viewVocabDetail(id){
   const m = v.meta || {};
   const rank = displayRank(v.rank);
   const pronLabel = code === 'ja' ? 'Reading (kana)' : code === 'zh' ? 'Pinyin' : 'IPA pronunciation';
+  const _epDetail = engPronunciation(v, code);
   const metaRows = [
+    ['English pronunciation (approx.)', _epDetail ? _epDetail.text + ' (' + _epDetail.via + ')' : ''],
     [pronLabel, v.reading], ['Transcription', v.transcription && v.transcription !== v.reading ? v.transcription : ''], ['Part of speech', v.pos],
     ['Level', v.level], ['Topic', v.topic], ['Article', m.article], ['Gender', m.gender],
     ['Plural', m.plural], ['Classifier / measure word', m.classifier], ['Traditional', m.traditional],
@@ -4000,6 +4299,7 @@ async function viewVocabDetail(id){
       <div class="headword" style="font-size:2.6rem" lang="${code}">${esc(v.headword)}</div>
       ${v.reading && v.reading !== v.headword ? `<div class="reading" style="font-size:1.2rem" lang="${code}">${esc(v.reading)}</div>` : ''}
       ${v.transcription ? `<div class="reading">${esc(v.transcription)}</div>` : ''}
+      ${engPronHtml(v, code, true)}
       <p style="font-size:1.2rem">${esc(v.gloss)}</p>
       <div><span class="chip ${v.imported ? '' : 'gold'}">${v.imported ? 'imported dataset' : 'starter pack'}</span>${vocabMetaChips(v)}</div>
       ${metaRows.length ? `<table><tbody>${metaRows.map(r => `<tr><th scope="row">${esc(r[0])}</th><td lang="${code}">${esc(r[1])}</td></tr>`).join('')}</tbody></table>` : ''}

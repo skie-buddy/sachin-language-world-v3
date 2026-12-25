@@ -1301,11 +1301,11 @@ function bindLesson(lessonKey){
    that chunk on demand; "All levels" loads every chunk progressively, then
    searches across all of them. Results render 100 at a time with the true
    match count and a Show more button. */
-const vocabFilters = { q:'', level:null, pos:'', topic:'', status:'', source:'all', lang:null, shown:100 };
+const vocabFilters = { q:'', level:null, pos:'', topic:'', status:'', source:'all', lang:null, shown:100, sort:'relevance', examples:false };
 async function viewVocab(){
   const query = window.__routeQuery || new URLSearchParams();
   if (vocabFilters.lang !== profile.active)
-    Object.assign(vocabFilters, { q:'', level:null, pos:'', topic:'', status:'', source:'all', shown:100, lang:profile.active });
+    Object.assign(vocabFilters, { q:'', level:null, pos:'', topic:'', status:'', source:'all', shown:100, lang:profile.active, sort:'relevance', examples:false });
   if (query.get('q') != null) vocabFilters.q = query.get('q');
   if (query.get('level')) vocabFilters.level = query.get('level');
   if (!vocabFilters.level || (normLevel(vocabFilters.level) !== 'ALL' &&
@@ -1349,9 +1349,17 @@ async function viewVocab(){
       <label>Topic<select name="topic"><option value="">All topics</option>
         ${topics.map(t => `<option${vocabFilters.topic === t ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
       <label>Status<select name="status"><option value="">Any status</option>
-        ${['new','saved','learned','difficult'].map(s => `<option value="${s}"${vocabFilters.status === s ? ' selected' : ''}>${s}</option>`).join('')}
+        ${['new','saved','learned','difficult','favourite'].map(s => `<option value="${s}"${vocabFilters.status === s ? ' selected' : ''}>${s === 'favourite' ? '★ favourite' : s}</option>`).join('')}
+      </select></label>
+      <label>Sort<select name="sort">
+        ${[['relevance','Best match / frequency'],['az','Word A–Z'],['reading','Reading / pronunciation A–Z'],['level','Level, then frequency']].map(o => `<option value="${o[0]}"${vocabFilters.sort === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}
+      </select></label>
+      <label>Examples<select name="examples">
+        <option value=""${!vocabFilters.examples ? ' selected' : ''}>Hidden (faster)</option>
+        <option value="1"${vocabFilters.examples ? ' selected' : ''}>Show example sentence</option>
       </select></label>
     </form>
+    <p class="small muted">★ favourite and ✓ learned are saved in your existing progress on this device. Topic filters apply to starter-pack words; imported dictionary words have no topic tags in the source data.</p>
     <div id="vocabLoadBox"></div>
     <p class="small muted" id="vocabCount" role="status"></p>
     <div class="list" id="vocabResults"></div>
@@ -1369,6 +1377,8 @@ async function viewVocab(){
   };
   const renderMatches = () => {
     const shown = lastMatches.slice(0, vocabFilters.shown);
+    if (vocabFilters.examples && examplesCache[profile.active])
+      shown.forEach(v => { if (!v.example && !v._ex){ const f = examplesContaining(profile.active, v.headword); v._ex = f.examples[0] || null; } });
     rowById = new Map(shown.map(v => [v.id, v]));
     const countEl = $('#vocabCount');
     if (countEl) countEl.textContent = lastMatches.length.toLocaleString() + ' match' +
@@ -1397,19 +1407,28 @@ async function viewVocab(){
     for (const v of pool){
       if (vocabFilters.pos && v.pos !== vocabFilters.pos) continue;
       if (vocabFilters.topic && v.topic !== vocabFilters.topic) continue;
-      if (vocabFilters.status && vocabStatus(v.id) !== vocabFilters.status) continue;
+      if (vocabFilters.status === 'favourite'){ if (!(vocabState[v.id] || {}).fav) continue; }
+      else if (vocabFilters.status && vocabStatus(v.id) !== vocabFilters.status) continue;
       if (q){
         const hay = v._search || [v.headword, v.reading, v.transcription, v.gloss, v.pos].join(' ').toLowerCase();
         if (!hay.includes(q)) continue;
       }
       matches.push(v);
     }
-    if (q) matches.sort((a, b) => {
+    const byRank = (a, b) => rankSortValue(a.rank) - rankSortValue(b.rank);
+    if (vocabFilters.sort === 'az') matches.sort((a, b) => a.headword.localeCompare(b.headword, profile.active));
+    else if (vocabFilters.sort === 'reading') matches.sort((a, b) =>
+      String(a.reading || a.transcription || a.headword).localeCompare(String(b.reading || b.transcription || b.headword), profile.active));
+    else if (vocabFilters.sort === 'level') matches.sort((a, b) =>
+      (levelIndex(profile.active, a.level) - levelIndex(profile.active, b.level)) || byRank(a, b));
+    else if (q) matches.sort((a, b) => {
       const score = v => v.headword.toLowerCase() === q ? 0
         : v.headword.toLowerCase().startsWith(q) ? 1 : v.imported ? 3 : 2;
-      return score(a) - score(b) || (rankSortValue(a.rank) - rankSortValue(b.rank));
+      return score(a) - score(b) || byRank(a, b);
     });
+    else matches.sort((a, b) => ((a.imported ? 1 : 0) - (b.imported ? 1 : 0)) || byRank(a, b));
     lastMatches = matches;
+    window.__vocabOrder = { lang: profile.active, ids: matches.slice(0, 10000).map(v => v.id) };
     renderMatches();
   };
   const loadScope = async () => {
@@ -1437,6 +1456,11 @@ async function viewVocab(){
     vocabFilters.q = fd.get('q') || ''; vocabFilters.source = fd.get('source');
     vocabFilters.pos = fd.get('pos'); vocabFilters.topic = fd.get('topic');
     vocabFilters.status = fd.get('status'); vocabFilters.shown = 100;
+    vocabFilters.sort = fd.get('sort') || 'relevance';
+    const wantEx = fd.get('examples') === '1';
+    if (wantEx && !vocabFilters.examples){ vocabFilters.examples = true;
+      loadExamples(profile.active).then(() => renderMatches()); }
+    else vocabFilters.examples = wantEx;
     runSearch();
   });
   form.addEventListener('submit', e => e.preventDefault());
@@ -1450,6 +1474,8 @@ async function viewVocab(){
 }
 function vocabRowHtml(v){
   const st = vocabStatus(v.id);
+  const vst = vocabState[v.id] || {};
+  const ex = v.example && v.example.target ? v.example : (vocabFilters.examples ? v._ex : null);
   return `<article class="list-item"><div class="grow">
       <a href="#/vocab/${encodeURIComponent(v.id)}" style="text-decoration:none;color:inherit">
         <span class="headword" lang="${profile.active}">${esc(v.headword)}</span>
@@ -1457,15 +1483,31 @@ function vocabRowHtml(v){
         ${v.transcription ? `<span class="reading"> · ${esc(v.transcription)}</span>` : ''}
       </a>
       <div class="gloss">${esc(v.gloss)}</div>
+      ${ex ? `<div class="small muted" lang="${profile.active}">${esc(ex.target)}${ex.en ? ' — ' + esc(ex.en) : ''}</div>` : ''}
       <div><span class="chip ${v.imported ? '' : 'gold'}">${v.imported ? 'imported dataset' : 'starter pack'}</span>${vocabMetaChips(v)}${st !== 'new' ? `<span class="chip gold">${st}</span>` : ''}</div>
     </div>
     <div class="btn-row" style="margin:0">
       ${ttsBtn(v.headword, profile.active)}
+      <button class="btn ${vst.fav ? '' : 'secondary'} small" data-fav-word="${esc(v.id)}" aria-pressed="${!!vst.fav}" title="Favourite">★</button>
+      <button class="btn ${vst.learned ? '' : 'secondary'} small" data-learned-word="${esc(v.id)}" aria-pressed="${!!vst.learned}" title="Mark learned">✓ Learned</button>
       <button class="btn ${st === 'saved' || st === 'learned' ? '' : 'secondary'} small" data-save-word="${esc(v.id)}">
         ${srs.cards[v.id] ? 'In deck ✓' : 'Save to deck'}</button>
     </div></article>`;
 }
 function bindVocabRows(rowById){
+  $$('[data-fav-word]').forEach(b => b.addEventListener('click', () => {
+    const id = b.getAttribute('data-fav-word');
+    const st = vocabState[id] || {}; st.fav = !st.fav; st.lang = profile.active;
+    vocabState[id] = st; saveVocab();
+    b.classList.toggle('secondary', !st.fav); b.setAttribute('aria-pressed', String(!!st.fav));
+  }));
+  $$('[data-learned-word]').forEach(b => b.addEventListener('click', () => {
+    const id = b.getAttribute('data-learned-word');
+    const st = vocabState[id] || {}; st.learned = !st.learned; st.lang = profile.active;
+    if (st.learned && !st.xpLearned){ st.xpLearned = true; awardXP(2, 'Word marked learned'); }
+    vocabState[id] = st; saveVocab();
+    b.classList.toggle('secondary', !st.learned); b.setAttribute('aria-pressed', String(!!st.learned));
+  }));
   $$('[data-save-word]').forEach(b => b.addEventListener('click', async () => {
     const id = b.getAttribute('data-save-word');
     const v = (rowById && rowById.get(id)) || await findVocabById(id);
@@ -1710,10 +1752,13 @@ function bindSrsBackup(){
    Full grammar pack (data/grammar/{lang}.json) merged with starter grammar,
    deduped by id/title, grammar file preferred; starter only if file missing.
    Level selector defaults to your level and lists ALL points for that level. */
-const grammarFilters = { level:null, lang:null };
+const grammarFilters = { level:null, lang:null, q:'', cat:'', status:'', sort:'level' };
 async function viewGrammar(){
   if (grammarFilters.lang !== profile.active)
-    Object.assign(grammarFilters, { level:null, lang:profile.active });
+    Object.assign(grammarFilters, { level:null, lang:profile.active, q:'', cat:'', status:'', sort:'level' });
+  const gQuery = window.__routeQuery || new URLSearchParams();
+  if (gQuery.get('q') != null) grammarFilters.q = gQuery.get('q');
+  if (gQuery.get('level')) grammarFilters.level = gQuery.get('level');
   if (!grammarFilters.level || (normLevel(grammarFilters.level) !== 'ALL' &&
       normLevel(grammarFilters.level) !== normLevel(activeLevel())))
     grammarFilters.level = activeLevel();
@@ -1721,9 +1766,17 @@ async function viewGrammar(){
   const { pack, grammarPack, points } = await mergedGrammar(profile.active);
   if (!pack && !grammarPack){ setApp(`<h1>Grammar</h1>${packErrorHtml(profile.active)}`); return; }
   const counts = grammarCountsByLevel(points);
+  const categories = [...new Set(points.map(g => g.category).filter(Boolean))].sort();
   const renderList = () => {
     const lvl = normLevel(grammarFilters.level);
-    const selected = lvl === 'ALL' ? points : points.filter(g => normLevel(g.level) === lvl);
+    const q = grammarFilters.q.trim().toLowerCase();
+    let selected = (lvl === 'ALL' ? points : points.filter(g => normLevel(g.level) === lvl))
+      .filter(g => !grammarFilters.cat || g.category === grammarFilters.cat)
+      .filter(g => grammarFilters.status !== 'deck' || srs.cards[g.id])
+      .filter(g => grammarFilters.status !== 'confusing' || (drafts['grammar-flag:' + g.id] || {}).confused)
+      .filter(g => !q || [g.title, g.form, g.explanation, g.category].join(' ').toLowerCase().includes(q));
+    if (grammarFilters.sort === 'az') selected = selected.slice().sort((a, b) => a.title.localeCompare(b.title));
+    window.__grammarOrder = { lang: profile.active, ids: selected.map(g => g.id) };
     const label = lvl === 'ALL' ? 'All levels' : grammarFilters.level;
     const byLevel = {};
     selected.forEach(g => { (byLevel[g.level || '—'] = byLevel[g.level || '—'] || []).push(g); });
@@ -1742,6 +1795,7 @@ async function viewGrammar(){
             <span class="chip">${esc(g._origin || 'grammar pack')}</span>
             ${(drafts['grammar-flag:' + g.id] || {}).confused ? '<span class="chip gold">still confusing</span>' : ''}
             <div class="muted small" lang="${profile.active}">${esc(g.form || '')}</div>
+            <div class="muted small">${esc(String(g.explanation || '').split(/(?<=[.!?])\s/)[0] || '')}</div>
           </a>`).join('')}</div>`).join('')
         : '<div class="empty">No grammar points at ' + esc(label) + ' yet. Choose another level or All levels.</div>'}`;
   };
@@ -1756,9 +1810,26 @@ async function viewGrammar(){
     <p class="muted">Every grammar point for the selected level, organised by ${esc(activeLang().framework)}.
     Each has form, plain-English explanation, examples, common errors and an explained exercise.
     Changing the level here also sets your study level everywhere.</p>
+    <form class="filters" id="grammarFilters" role="search">
+      <label>Search<input type="search" name="q" value="${esc(grammarFilters.q)}" placeholder="pattern or English meaning…" autocomplete="off"></label>
+      <label>Category<select name="cat"><option value="">All categories</option>
+        ${categories.map(c => `<option${grammarFilters.cat === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+      <label>Status<select name="status">
+        ${[['','Any status'],['deck','In review deck'],['confusing','Still confusing']].map(o => `<option value="${o[0]}"${grammarFilters.status === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}
+      </select></label>
+      <label>Sort<select name="sort">
+        ${[['level','Level order (beginner → advanced)'],['az','Title A–Z']].map(o => `<option value="${o[0]}"${grammarFilters.sort === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}
+      </select></label>
+    </form>
     <div id="grammarList"></div>
   `);
   bindLevelSelector($('#grammarLevel'), v => { grammarFilters.level = v; renderList(); });
+  const gForm = $('#grammarFilters');
+  gForm.addEventListener('input', () => { const fd = new FormData(gForm);
+    grammarFilters.q = fd.get('q') || ''; grammarFilters.cat = fd.get('cat') || '';
+    grammarFilters.status = fd.get('status') || ''; grammarFilters.sort = fd.get('sort') || 'level';
+    renderList(); });
+  gForm.addEventListener('submit', e => e.preventDefault());
   renderList();
 }
 async function viewGrammarDetail(id){
@@ -1768,24 +1839,42 @@ async function viewGrammarDetail(id){
   if (!pack && !points.length){ setApp(packErrorHtml(profile.active)); return; }
   const g = points.find(x => x.id === id);
   if (!g){ setApp('<div class="empty"><h1>Grammar point not found</h1><p><a class="btn" href="#/grammar">All grammar</a></p></div>'); return; }
+  const levelPoints = points.filter(x => normLevel(x.level) === normLevel(g.level));
+  const orderIds = (window.__grammarOrder && window.__grammarOrder.lang === profile.active &&
+    window.__grammarOrder.ids.includes(g.id)) ? window.__grammarOrder.ids : levelPoints.map(x => x.id);
+  const gi = orderIds.indexOf(g.id);
+  const gPrev = points.find(x => x.id === orderIds[gi - 1]);
+  const gNext = points.find(x => x.id === orderIds[gi + 1]);
+  const related = points.filter(x => x.id !== g.id && x.category && x.category === g.category)
+    .sort((a, b) => (normLevel(b.level) === normLevel(g.level)) - (normLevel(a.level) === normLevel(g.level))).slice(0, 8);
   const flagKey = 'grammar-flag:' + g.id;
   const flagged = !!(drafts[flagKey] || {}).confused;
   const ex = g.exercise;
   setApp(`
-    <p><a href="#/grammar">← Grammar</a></p>
+    <p><a href="#/grammar">← Grammar list</a></p>
+    <div class="btn-row" style="justify-content:space-between">
+      ${gPrev ? `<a class="btn secondary small" href="#/grammar/${encodeURIComponent(gPrev.id)}">← ${esc(gPrev.title)}</a>` : '<span></span>'}
+      <span class="small muted">${gi + 1} of ${orderIds.length} · ${esc(g.level || '')}</span>
+      ${gNext ? `<a class="btn secondary small" href="#/grammar/${encodeURIComponent(gNext.id)}">${esc(gNext.title)} →</a>` : '<span></span>'}
+    </div>
     <div class="card">
       <h1 style="font-size:2rem">${esc(g.title)}</h1>
       <div><span class="chip gold">${esc(g.level || '')}</span>${g.category ? `<span class="chip">${esc(g.category)}</span>` : ''}
       <span class="chip">${esc(g._origin || 'grammar pack')}</span></div>
-      ${g.form ? `<h3>Form</h3><p class="target-text" lang="${profile.active}">${esc(g.form)}</p>` : ''}
+      ${g.form ? `<h3>Pattern / formation</h3><p class="target-text" lang="${profile.active}">${esc(g.form)}</p>` : ''}
+      ${g.meaning ? `<h3>Meaning</h3><p>${esc(g.meaning)}</p>` : ''}
       ${g.explanation ? `<h3>Explanation</h3><p>${esc(g.explanation)}</p>` : ''}
+      ${(g.usage || g.whenToUse) ? `<h3>When to use it</h3><p>${esc(g.usage || g.whenToUse)}</p>` : ''}
+      ${g.notes ? `<h3>Usage notes</h3><p>${esc(Array.isArray(g.notes) ? g.notes.join(' ') : g.notes)}</p>` : ''}
       ${(g.examples || []).length ? `<h3>Examples <span class="small muted">(tap any word to explore it)</span></h3>
         <div id="grammarExamples">${g.examples.map(e => `
         <div style="margin:.6rem 0"><p class="target-text" lang="${profile.active}" style="margin:.2rem 0">${renderTappableText(e.target, profile.active, pool.index)}</p>
         <p class="muted" style="margin:.2rem 0">${esc(e.en || '')}${e.note ? ' — <em>' + esc(e.note) + '</em>' : ''}</p>
         ${ttsBtn(e.target, profile.active, 'grammar example')}</div>`).join('')}</div>
         <div id="grammarPopover" aria-live="polite"></div>` : ''}
-      ${(g.commonErrors || []).length ? `<h3>Common errors</h3><ul>${g.commonErrors.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+      ${(g.commonErrors || []).length ? `<h3>Common mistakes</h3><ul>${g.commonErrors.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+      ${related.length ? `<h3>Related grammar <span class="small muted">(${esc(g.category)})</span></h3>
+        <div class="btn-row">${related.map(r => `<a class="btn secondary small" href="#/grammar/${encodeURIComponent(r.id)}">${esc(r.title)} · ${esc(r.level || '')}</a>`).join('')}</div>` : ''}
       <div class="btn-row">
         <button class="btn" id="grammarToReview">${srs.cards[g.id] ? 'In review deck ✓' : 'Add to review'}</button>
         <button class="btn secondary" id="grammarConfused" aria-pressed="${flagged}">${flagged ? 'Flagged: still confusing ✓' : "Still don't understand"}</button>
@@ -3860,8 +3949,9 @@ async function viewVocabDetail(id){
   const st = vocabState[v.id] || {};
   const m = v.meta || {};
   const rank = displayRank(v.rank);
+  const pronLabel = code === 'ja' ? 'Reading (kana)' : code === 'zh' ? 'Pinyin' : 'IPA pronunciation';
   const metaRows = [
-    ['Reading', v.reading], ['Transcription', v.transcription], ['Part of speech', v.pos],
+    [pronLabel, v.reading], ['Transcription', v.transcription && v.transcription !== v.reading ? v.transcription : ''], ['Part of speech', v.pos],
     ['Level', v.level], ['Topic', v.topic], ['Article', m.article], ['Gender', m.gender],
     ['Plural', m.plural], ['Classifier / measure word', m.classifier], ['Traditional', m.traditional],
     ['Feminine', m.feminine], ['Romaji', m.romaji], ['Pinyin', m.pinyin], ['IPA', m.ipa],
@@ -3904,7 +3994,8 @@ async function viewVocabDetail(id){
     ? { id:'starter-' + v.id, target:v.example.target, en:v.example.en || '' } : null;
   setApp(`
     <p><button type="button" class="btn secondary small" id="wordBack">← Back</button>
-       <a href="#/vocab">Vocabulary</a></p>
+       <a href="#/vocab">Vocabulary list</a></p>
+    <div id="wordPrevNext"></div>
     <div class="card" id="wordDetailCard">
       <div class="headword" style="font-size:2.6rem" lang="${code}">${esc(v.headword)}</div>
       ${v.reading && v.reading !== v.headword ? `<div class="reading" style="font-size:1.2rem" lang="${code}">${esc(v.reading)}</div>` : ''}
@@ -3916,6 +4007,7 @@ async function viewVocabDetail(id){
         ${ttsBtn(v.headword, code)}
         <button class="btn" id="saveWord">${srs.cards[v.id] ? 'In your deck ✓ (save again)' : 'Add to flashcards'}</button>
         <a class="btn gold" href="#/typing?mode=word&word=${encodeURIComponent(v.id)}">⌨️ Practice typing this word</a>
+        <button class="btn ${st.fav ? '' : 'secondary'}" id="markFav" aria-pressed="${!!st.fav}">${st.fav ? '★ Favourite' : '☆ Favourite'}</button>
         <button class="btn secondary" id="markLearned" aria-pressed="${!!st.learned}">${st.learned ? 'Learned ✓' : 'Mark learned'}</button>
         <button class="btn secondary" id="markDifficult" aria-pressed="${!!st.difficult}">${st.difficult ? 'Difficult ✓' : 'Mark difficult'}</button>
       </div>
@@ -3972,12 +4064,34 @@ async function viewVocabDetail(id){
     saveWordToDeck(v); e.target.textContent = 'In your deck ✓';
     logActivity('vocabulary', 'Saved ' + v.headword);
   });
+  $('#markFav').addEventListener('click', e => {
+    const now = !(vocabState[v.id] || {}).fav;
+    update({ fav:now }); e.target.textContent = now ? '★ Favourite' : '☆ Favourite';
+    e.target.classList.toggle('secondary', !now); e.target.setAttribute('aria-pressed', String(now));
+  });
   $('#markLearned').addEventListener('click', e => {
     const now = !(vocabState[v.id] || {}).learned;
-    update({ learned:now }); e.target.textContent = now ? 'Learned ✓' : 'Mark learned';
+    const patch = { learned:now };
+    if (now && !(vocabState[v.id] || {}).xpLearned){ patch.xpLearned = true; awardXP(2, 'Word marked learned'); }
+    update(patch); e.target.textContent = now ? 'Learned ✓' : 'Mark learned';
     e.target.setAttribute('aria-pressed', String(now));
-    if (now){ awardXP(2, 'Word marked learned'); logActivity('vocabulary', 'Marked learned: ' + v.headword); }
+    if (now) logActivity('vocabulary', 'Marked learned: ' + v.headword);
   });
+  /* Previous / next in the list you came from (or this level by frequency). */
+  (async () => {
+    let ids = (window.__vocabOrder && window.__vocabOrder.lang === code) ? window.__vocabOrder.ids : null;
+    if (!ids || !ids.includes(v.id)){
+      const ds = await loadImportedLevel(code, poolLevel);
+      ids = ds ? ds.entries.slice().sort((a, b) => rankSortValue(a.rank) - rankSortValue(b.rank)).map(x => x.id) : [];
+    }
+    const i = ids.indexOf(v.id); const box = document.getElementById('wordPrevNext');
+    if (!box || i < 0) return;
+    const prev = ids[i - 1], next = ids[i + 1];
+    box.innerHTML = `<div class="btn-row" style="justify-content:space-between">
+      ${prev ? `<a class="btn secondary small" href="#/vocab/${encodeURIComponent(prev)}">← Previous word</a>` : '<span></span>'}
+      <span class="small muted">${(i + 1).toLocaleString()} of ${ids.length.toLocaleString()}</span>
+      ${next ? `<a class="btn secondary small" href="#/vocab/${encodeURIComponent(next)}">Next word →</a>` : '<span></span>'}</div>`;
+  })();
   $('#markDifficult').addEventListener('click', e => {
     const now = !(vocabState[v.id] || {}).difficult;
     update({ difficult:now }); e.target.textContent = now ? 'Difficult ✓' : 'Mark difficult';

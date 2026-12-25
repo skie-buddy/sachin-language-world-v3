@@ -162,7 +162,7 @@ async function viewToday(){
     const hits=tools.filter(t=>t[0].toLowerCase().includes(q));
     sug.innerHTML=hits.map(t=>`<a href="${t[1]}">${t[0]}</a>`).join('')+
       `<a href="#/vocab?q=${encodeURIComponent(raw)}&level=all">Search “${esc(raw)}” in vocabulary →</a>
-       <a href="#/grammar-map?q=${encodeURIComponent(raw)}">Search grammar →</a>`;
+       <a href="#/grammar?q=${encodeURIComponent(raw)}">Search grammar →</a>`;
     sug.hidden=false;
     try{ const entries=await pool(); if(my!==sugSeq)return;
       const words=entries.filter(v=>(v._search||(v.headword+' '+v.gloss)).toLowerCase().includes(q)).slice(0,5);
@@ -185,7 +185,7 @@ function viewLearn(){ const all=[
   ['🎧','Listening','Play, repeat, transcript','#/listen'],
   ['🧭','Curriculum','Level-by-level path','#/curriculum'],
   ['📚','Full vocabulary list','Search & browse the whole library','#/vocab'],
-  ['📝','Full grammar list','Every grammar point by level','#/grammar']];
+  ['📝','Grammar list','Search patterns by level & category, with examples','#/grammar']];
   hub('📚 Learn','Build new knowledge, one clear lesson at a time.',mode()==='simple'?all.slice(0,4):all); }
 function viewPractice(){ const all=[
   ['🎴','Flashcards','Flip, grade, spaced repetition','#/cards'],

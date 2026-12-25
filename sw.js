@@ -9,17 +9,17 @@
    cached here — it lives in localStorage + the IndexedDB mirror. */
 'use strict';
 
-const CACHE_VERSION = 'slw-v3-2026-12-25-ix5';
+const CACHE_VERSION = 'slw-v3-2026-12-25-ix6';
 const SHELL_CACHE = CACHE_VERSION + '-shell';
 const DATA_CACHE = 'slw-v3-data'; /* stable across shell updates: offline packs survive */
 const SHELL = [
   './',
   './index.html',
   './assets/css/app.css',
-  './assets/js/app-ix5.js',
+  './assets/js/app-ix6.js',
   './assets/js/v3.js',
-  './assets/css/interactive-ix5.css',
-  './assets/js/interactive-ix5.js',
+  './assets/css/interactive-ix6.css',
+  './assets/js/interactive-ix6.js',
   './favicon.svg',
   './manifest.webmanifest'
 ];

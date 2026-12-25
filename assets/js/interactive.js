@@ -99,6 +99,32 @@ function distractors(entries,correct,n){
   for(const v of shuffle(entries)){ if(out.length>=n)break; if(v.gloss&&!seen.has(v.gloss)){seen.add(v.gloss);out.push(v);} }
   return out;
 }
+/* Prominent Vocabulary List / Grammar List entry cards (ix5).
+   Shown on Today (homepage) and at the top of Learn so the lists are
+   reachable in one tap from the main website, labelled for the
+   currently selected language + level. */
+function frameworkRange(L){ return L.framework==='JLPT'?'JLPT N5–N1':L.framework==='HSK'?'HSK 1–9':'CEFR A1–C2'; }
+function listCards(){
+  const L=activeLang(), lvl=activeLevel(), range=frameworkRange(L);
+  return `<section class="ix-listcards" aria-label="${esc(L.name)} vocabulary and grammar lists">
+    <a class="ix-listcard" href="#/vocab">
+      <span class="ix-listcard-icon" aria-hidden="true">📚</span>
+      <span class="ix-listcard-body">
+        <strong>${esc(L.name)} Vocabulary List</strong>
+        <small>Browse &amp; search ${esc(L.name)} words (${esc(L.native)}) · ${range} · you are at ${esc(lvl)}. Pronunciation, meanings, examples, ★ favourites, ✓ learned.</small>
+      </span>
+      <span class="ix-listcard-cta">Open vocabulary list →</span>
+    </a>
+    <a class="ix-listcard" href="#/grammar">
+      <span class="ix-listcard-icon" aria-hidden="true">📝</span>
+      <span class="ix-listcard-body">
+        <strong>${esc(L.name)} Grammar List</strong>
+        <small>Browse &amp; search ${esc(L.name)} grammar patterns · ${range} · you are at ${esc(lvl)}. Explanations, formation, examples &amp; common mistakes.</small>
+      </span>
+      <span class="ix-listcard-cta">Open grammar list →</span>
+    </a>
+  </section>`;
+}
 /* ---------- TODAY ---------- */
 async function viewToday(){
   const L=activeLang(), lvl=activeLevel(), due=dueCards(profile.active).length;
@@ -123,6 +149,7 @@ async function viewToday(){
       <small>${gamify()?('⭐ '+xpTotal()+' XP · 🔥 '+streak+'-day streak · '):''}${learned} ${esc(L.name)} words learned · ${today} actions today</small>
       <label class="ix-levelpick">Level <select id="ixLevel">${L.levels.map(l=>`<option ${l===lvl?'selected':''}>${l}</option>`).join('')}</select></label></div>
   </section>
+  ${listCards()}
   ${modeBar()}
   <section class="ix-grid2">
     <article class="ix-panel"><h2>▶ Continue learning</h2>
@@ -177,16 +204,19 @@ function hub(title,sub,cards){
   <section class="ix-tools">${cards.map(c=>`<a class="ix-tool" href="${c[3]}"><span>${c[0]}</span><strong>${c[1]}</strong><small>${c[2]}</small></a>`).join('')}</section>`);
   bindModeBar();
 }
-function viewLearn(){ const all=[
+function viewLearn(){ const L=activeLang(), lvl=activeLevel();
+  const all=[
   ['Aa','Vocabulary games','7 interactive modes with real words','#/play'],
   ['🧩','Grammar lab','Explanations + interactive exercises','#/grammar-lab'],
   ['🈶','Characters','Kanji / hanzi / scripts','#/characters'],
   ['📖','Reading','Comfortable reader with translation','#/read'],
   ['🎧','Listening','Play, repeat, transcript','#/listen'],
-  ['🧭','Curriculum','Level-by-level path','#/curriculum'],
-  ['📚','Full vocabulary list','Search & browse the whole library','#/vocab'],
-  ['📝','Grammar list','Search patterns by level & category, with examples','#/grammar']];
-  hub('📚 Learn','Build new knowledge, one clear lesson at a time.',mode()==='simple'?all.slice(0,4):all); }
+  ['🧭','Curriculum','Level-by-level path','#/curriculum']];
+  const cards=mode()==='simple'?all.slice(0,4):all;
+  shell('Learn','',`<h1 class="ix-h1">📚 Learn</h1><p class="ix-sub">Build new knowledge, one clear lesson at a time. Showing <strong>${esc(L.name)}</strong> (${esc(L.native)}) · ${esc(lvl)} — switch language in the top bar and these lists follow.</p>${modeBar()}
+  ${listCards()}
+  <section class="ix-tools">${cards.map(c=>`<a class="ix-tool" href="${c[3]}"><span>${c[0]}</span><strong>${c[1]}</strong><small>${c[2]}</small></a>`).join('')}</section>`);
+  bindModeBar(); }
 function viewPractice(){ const all=[
   ['🎴','Flashcards','Flip, grade, spaced repetition','#/cards'],
   ['Aa','Vocabulary games','Guess, match, type, listen','#/play'],
